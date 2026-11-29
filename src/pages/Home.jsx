@@ -133,7 +133,7 @@ function CategoryCard({ category }) {
         </span>
       </div>
 
-      <h3 className="mt-2 text-center text-[11px] font-bold leading-4 text-[#39252a] transition group-hover:text-[#8b2939] sm:text-sm lg:text-base lg:leading-5">
+      <h3 className="mt-2 text-center text-[11px] font-bold leading-4 text-[#39252a] transition group-hover:text-[#8b2939] sm:text-sm lg:text-lg xl:text-xl lg:leading-6">
         {category.name}
       </h3>
     </Link>

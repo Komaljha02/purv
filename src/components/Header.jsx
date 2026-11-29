@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Search,
@@ -20,6 +20,7 @@ import {
 import { supabase } from "../lib/supabase";
 import { useShop } from "../context/ShopContext";
 import { useAuth } from "../context/AuthContext";
+import { getProductMatches } from "../utils/productSearch";
 
 const quickLinks = [
   {
@@ -61,7 +62,8 @@ export default function Header() {
   const [search, setSearch] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [navCategories, setNavCategories] = useState([]);
-
+  const [searchProducts, setSearchProducts] = useState([]);
+  const [showSearchSuggestions, setShowSearchSuggestions] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -121,10 +123,58 @@ export default function Header() {
     };
   }, []);
 
+  // ADD NEW SEARCH PRODUCTS EFFECT HERE
+  useEffect(() => {
+    let active = true;
+
+    async function loadSearchProducts() {
+      const { data, error } = await supabase
+        .from("products")
+        .select(
+          "id, name, category, category_slug, description, price, original_price, image_url, stock",
+        )
+        .order("created_at", { ascending: false })
+        .limit(500);
+
+      if (error) {
+        console.error("Search product loading error:", error);
+        return;
+      }
+
+      if (active) {
+        setSearchProducts(data || []);
+      }
+    }
+
+    loadSearchProducts();
+
+    const channel = supabase
+      .channel("header-search-products")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "products",
+        },
+        loadSearchProducts,
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      supabase.removeChannel(channel);
+    };
+  }, []);
+
   const customerName =
     user?.user_metadata?.full_name?.trim().split(/\s+/)[0] ||
     user?.email?.split("@")[0] ||
     "";
+
+  const searchSuggestions = useMemo(() => {
+    return getProductMatches(searchProducts, search, 6);
+  }, [searchProducts, search]);
 
   // Close the drawer whenever the customer changes pages.
   useEffect(() => {
@@ -148,14 +198,20 @@ export default function Header() {
 
     navigate(`/search?q=${encodeURIComponent(query)}`);
     setSearch("");
+    setShowSearchSuggestions(false);
     setMenuOpen(false);
+  };
+
+  const handleSuggestionClick = (product) => {
+    navigate(`/product/${product.id}`);
+    setSearch("");
+    setShowSearchSuggestions(false);
   };
 
   const isActive = (path) =>
     path === "/"
       ? location.pathname === "/"
       : location.pathname.startsWith(path);
-
 
   return (
     <>
@@ -225,29 +281,105 @@ export default function Header() {
               </p>
             </div>
 
-            {/* SEARCH */}
-            <form
-              onSubmit={handleSearch}
-              role="search"
-              className="purv-header-search ml-auto flex h-9 min-w-0 max-w-[460px] flex-1 items-center rounded-full border border-[#eadcc7] bg-white pl-3 pr-1 shadow-sm transition focus-within:border-[#c79a55] sm:h-11 sm:pl-4"
-            >
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search puja items..."
-                aria-label="Search puja items"
-                className="min-w-0 flex-1 bg-transparent text-[10px] text-[#3f2927] outline-none placeholder:text-[#93837a] sm:text-sm"
-              />
-
-              <button
-                type="submit"
-                aria-label="Search"
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#76233a] text-white transition hover:bg-[#421521] sm:h-9 sm:w-9"
+            {/* SEARCH WITH LIVE PRODUCT SUGGESTIONS */}
+            <div className="relative ml-auto flex min-w-0 max-w-[460px] flex-1">
+              <form
+                onSubmit={handleSearch}
+                role="search"
+                className="purv-header-search flex h-9 w-full min-w-0 items-center rounded-full border border-[#eadcc7] bg-white pl-3 pr-1 shadow-sm transition focus-within:border-[#c79a55] sm:h-11 sm:pl-4"
               >
-                <Search size={16} />
-              </button>
-            </form>
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setShowSearchSuggestions(true);
+                  }}
+                  onFocus={() => setShowSearchSuggestions(true)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      setShowSearchSuggestions(false);
+                    }
+                  }}
+                  placeholder="Search puja items..."
+                  aria-label="Search puja items"
+                  aria-expanded={
+                    showSearchSuggestions && search.trim().length > 0
+                  }
+                  className="min-w-0 flex-1 bg-transparent text-[10px] text-[#3f2927] outline-none placeholder:text-[#93837a] sm:text-sm"
+                />
+
+                <button
+                  type="submit"
+                  aria-label="Search"
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#76233a] text-white transition hover:bg-[#421521] sm:h-9 sm:w-9"
+                >
+                  <Search size={16} />
+                </button>
+              </form>
+
+              {showSearchSuggestions && search.trim().length > 0 && (
+                <div className="absolute left-0 right-0 top-full z-[150] mt-2 max-h-[380px] overflow-y-auto rounded-2xl border border-[#eadcc7] bg-white p-2 shadow-xl">
+                  {searchSuggestions.length > 0 ? (
+                    <>
+                      <p className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#a77a32]">
+                        Suggested products
+                      </p>
+
+                      {searchSuggestions.map((product) => (
+                        <button
+                          key={product.id}
+                          type="button"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => handleSuggestionClick(product)}
+                          className="flex w-full items-center gap-3 rounded-xl p-2 text-left transition hover:bg-[#fff7ef]"
+                        >
+                          {product.image_url ? (
+                            <img
+                              src={product.image_url}
+                              alt={product.name}
+                              className="h-12 w-12 shrink-0 rounded-lg border border-[#f0e3d9] object-cover"
+                            />
+                          ) : (
+                            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-[#fff0e5] text-[#76233a]">
+                              <Search size={18} />
+                            </span>
+                          )}
+
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-bold text-[#421521]">
+                              {product.name}
+                            </span>
+                            <span className="mt-1 block truncate text-[10px] text-[#99857b]">
+                              {product.category || "Purv Collection"}
+                            </span>
+                          </span>
+
+                          <ChevronRight
+                            size={16}
+                            className="shrink-0 text-[#a77a32]"
+                          />
+                        </button>
+                      ))}
+
+                      <button
+                        type="button"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={handleSearch}
+                        className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl bg-[#fff4e9] px-3 py-3 text-xs font-bold text-[#76233a] transition hover:bg-[#f8e6d8]"
+                      >
+                        View all search results
+                        <ArrowUpRight size={14} />
+                      </button>
+                    </>
+                  ) : (
+                    <p className="px-3 py-5 text-center text-xs text-[#99857b]">
+                      No matching products yet. Try another spelling.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
 
             {/* PROFILE - DESKTOP */}
             <Link
@@ -290,9 +422,7 @@ export default function Header() {
           className="w-full border-b border-[#76233a] bg-[#76233a]"
         >
           <div className="relative mx-auto max-w-[1500px]">
-            <div
-              className="flex items-center gap-7 overflow-x-auto scroll-smooth px-4 py-3 pr-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-9 sm:px-6 md:w-full md:gap-6 md:px-5 md:pr-5 lg:gap-9"
-            >
+            <div className="flex items-center gap-7 overflow-x-auto scroll-smooth px-4 py-3 pr-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-9 sm:px-6 md:w-full md:gap-6 md:px-5 md:pr-5 lg:gap-9">
               {/* HOME */}
               <Link
                 to="/"

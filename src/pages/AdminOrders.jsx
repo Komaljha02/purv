@@ -22,6 +22,7 @@ import {
   ShoppingBag,
   Package,
   Bell,
+  Trash2,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import AdminLayout from "../pages/AdminLayout";
@@ -480,6 +481,7 @@ export default function AdminOrders() {
   const [success, setSuccess] = useState("");
   const [updatingId, setUpdatingId] = useState(null);
   const [updatingPaymentId, setUpdatingPaymentId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [newOrderCount, setNewOrderCount] = useState(0);
   const [latestNewOrder, setLatestNewOrder] = useState(null);
@@ -680,6 +682,49 @@ export default function AdminOrders() {
       setError(err.message || "Could not update payment status.");
     } finally {
       setUpdatingPaymentId(null);
+    }
+  }
+
+  async function deleteOrder(order) {
+    const confirmed = window.confirm(
+      `Are you sure you want to permanently delete ${getOrderNumber(order)}?\n\nThis action cannot be undone.`,
+    );
+
+    if (!confirmed) return;
+
+    setError("");
+    setSuccess("");
+    setDeletingId(order.id);
+
+    try {
+      if (!(await verifyAdmin())) return;
+
+      const { error: deleteError } = await supabase
+        .from("orders")
+        .delete()
+        .eq("id", order.id);
+
+      if (deleteError) throw deleteError;
+
+      // Remove the deleted order from the screen.
+      setOrders((previous) => previous.filter((item) => item.id !== order.id));
+
+      // Close its details if they are currently open.
+      setSelectedOrder((previous) =>
+        previous?.id === order.id ? null : previous,
+      );
+
+      // Clear the new-order notification if it belongs to this order.
+      setLatestNewOrder((previous) =>
+        previous?.id === order.id ? null : previous,
+      );
+
+      setSuccess(`${getOrderNumber(order)} has been deleted successfully.`);
+    } catch (err) {
+      console.error("Deleting order failed:", err);
+      setError(err.message || "Could not delete this order.");
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -1166,14 +1211,28 @@ export default function AdminOrders() {
                             ))}
                           </select>
                         </td>
-                        <td className="px-5 py-4 text-right">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedOrder(order)}
-                            className="inline-flex items-center gap-2 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-[#76233a] hover:bg-rose-50"
-                          >
-                            <Eye size={15} /> View
-                          </button>
+                        <td className="px-5 py-4">
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedOrder(order)}
+                              className="inline-flex items-center gap-2 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-[#76233a] hover:bg-rose-50"
+                            >
+                              <Eye size={15} /> View
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => deleteOrder(order)}
+                              disabled={deletingId === order.id}
+                              className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <Trash2 size={15} />
+                              {deletingId === order.id
+                                ? "Deleting..."
+                                : "Delete"}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1249,13 +1308,23 @@ export default function AdminOrders() {
                         ))}
                       </select>
                     </div>
-                    <div className="mt-3 flex justify-end">
+                    <div className="mt-3 flex justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => setSelectedOrder(order)}
                         className="inline-flex items-center gap-2 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-[#76233a]"
                       >
                         <Eye size={15} /> View details
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => deleteOrder(order)}
+                        disabled={deletingId === order.id}
+                        className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 disabled:opacity-50"
+                      >
+                        <Trash2 size={15} />
+                        {deletingId === order.id ? "Deleting..." : "Delete"}
                       </button>
                     </div>
                   </article>

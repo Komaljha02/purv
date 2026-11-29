@@ -1,5 +1,4 @@
-
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   Search,
@@ -13,7 +12,8 @@ import {
 
 import Header from "../components/Header";
 import ProductCard from "../components/ProductCard";
-import { products } from "../data/products";
+import { supabase } from "../lib/supabase";
+import { getProductSearchScore } from "../utils/productSearch";
 import { categories } from "../data/categories";
 
 export default function SearchResults() {
@@ -22,43 +22,89 @@ export default function SearchResults() {
   const query = searchParams.get("q") || "";
 
   const [searchInput, setSearchInput] = useState(query);
+  const [products, setProducts] = useState([]);
+  const [productsLoading, setProductsLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [sortBy, setSortBy] = useState("relevance");
   const [maxPrice, setMaxPrice] = useState(5000);
   const [showFilters, setShowFilters] = useState(false);
 
+  useEffect(() => {
+    setSearchInput(query);
+  }, [query]);
+
   const searchTerm = query.trim().toLowerCase();
 
   const maxAvailablePrice = Math.max(
     5000,
-    ...products.map((product) => Number(product.price) || 0)
+    ...products.map((product) => Number(product.price) || 0),
   );
 
+  useEffect(() => {
+    let active = true;
+
+    async function loadProducts() {
+      setProductsLoading(true);
+
+      const { data, error } = await supabase
+        .from("products")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        console.error("Search results loading error:", error);
+
+        if (active) {
+          setProductsLoading(false);
+        }
+
+        return;
+      }
+
+      if (active) {
+        const formattedProducts = (data || []).map((product) => ({
+          ...product,
+          price: Number(product.price) || 0,
+          originalPrice:
+            Number(product.original_price ?? product.originalPrice) || 0,
+          categorySlug: product.category_slug || product.categorySlug || "",
+          image: product.image_url || product.image || "",
+          imageUrl: product.image_url || product.imageUrl || "",
+          rating: Number(product.rating) || 0,
+        }));
+
+        setProducts(formattedProducts);
+        setProductsLoading(false);
+      }
+    }
+
+    loadProducts();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const matchingProducts = useMemo(() => {
-    return products.filter((product) => {
-      const searchableText = [
-        product.name,
-        product.category,
-        product.categorySlug,
-        product.description,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
+    return products
+      .map((product) => ({
+        product,
+        score: getProductSearchScore(product, searchTerm),
+      }))
+      .filter(({ product, score }) => {
+        const matchesSearch = !searchTerm || score > 0;
 
-      const matchesSearch =
-        !searchTerm || searchableText.includes(searchTerm);
+        const matchesCategory =
+          selectedCategory === "all" ||
+          product.categorySlug === selectedCategory;
 
-      const matchesCategory =
-        selectedCategory === "all" ||
-        product.categorySlug === selectedCategory;
+        const matchesPrice = Number(product.price) <= maxPrice;
 
-      const matchesPrice =
-        Number(product.price) <= maxPrice;
-
-      return matchesSearch && matchesCategory && matchesPrice;
-    });
-  }, [searchTerm, selectedCategory, maxPrice]);
+        return matchesSearch && matchesCategory && matchesPrice;
+      })
+      .sort((a, b) => b.score - a.score)
+      .map(({ product }) => product);
+  }, [products, searchTerm, selectedCategory, maxPrice]);
 
   const filteredProducts = useMemo(() => {
     const result = [...matchingProducts];
@@ -118,70 +164,63 @@ export default function SearchResults() {
   }
 
   const filtersActive =
-    selectedCategory !== "all" ||
-    maxPrice < maxAvailablePrice;
+    selectedCategory !== "all" || maxPrice < maxAvailablePrice;
 
   return (
     <>
       <Header />
 
-     <main className="min-h-screen bg-[#fffaf5] px-4 pb-10 pt-4 sm:px-8 sm:pt-5">
+      <main className="min-h-screen bg-[#fffaf5] px-4 pb-10 pt-4 sm:px-8 sm:pt-5">
         <div className="mx-auto max-w-[1440px]">
           {/* Breadcrumb */}
           <div className="mb-6 mt-2 flex items-center gap-2 text-sm text-gray-500">
-            <Link
-              to="/"
-              className="transition hover:text-[#8b3026]"
-            >
+            <Link to="/" className="transition hover:text-[#8b3026]">
               Home
             </Link>
             <span>/</span>
-            <span className="font-medium text-[#54251f]">
-              Search
-            </span>
+            <span className="font-medium text-[#54251f]">Search</span>
           </div>
 
-          {/* Search heading */}
-          <section className="relative overflow-hidden rounded-[28px] border border-[#f0dfca] bg-gradient-to-r from-[#fff0cf] via-[#fff8e9] to-[#fbe4d7] p-6 sm:p-9">
-            <div className="relative z-10 max-w-3xl">
-              <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-white/80 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-[#9b4827]">
-                <Sparkles size={14} />
-                Find your festive favourites
+          {/* Search heading - show only when no search query */}
+          {!searchTerm && (
+            <section className="relative overflow-hidden rounded-[28px] border border-[#f0dfca] bg-gradient-to-r from-[#fff0cf] via-[#fff8e9] to-[#fbe4d7] p-6 sm:p-9">
+              <div className="relative z-10 max-w-3xl">
+                <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-white/80 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-[#9b4827]">
+                  <Sparkles size={14} />
+                  Find your festive favourites
+                </div>
+
+                <h1 className="text-3xl font-bold tracking-tight text-[#54251f] sm:text-4xl lg:text-5xl">
+                  Search Purv
+                </h1>
+
+                <p className="mt-3 max-w-xl text-sm leading-6 text-[#765c50] sm:text-base">
+                  Discover beauty essentials, festive decorations, jewellery,
+                  gifts, and little things that make every celebration special.
+                </p>
               </div>
 
-              <h1 className="text-3xl font-bold tracking-tight text-[#54251f] sm:text-4xl lg:text-5xl">
-                Search Purv
-              </h1>
-
-              <p className="mt-3 max-w-xl text-sm leading-6 text-[#765c50] sm:text-base">
-                Discover beauty essentials, festive decorations,
-                jewellery, gifts, and little things that make
-                every celebration special.
-              </p>
-            </div>
-
-            <div className="pointer-events-none absolute -right-10 -top-12 hidden h-56 w-56 rounded-full border-[28px] border-white/30 lg:block" />
-            <div className="pointer-events-none absolute -bottom-20 right-36 hidden h-44 w-44 rounded-full bg-[#e8a15b]/20 lg:block" />
-          </section>
+              <div className="pointer-events-none absolute -right-10 -top-12 hidden h-56 w-56 rounded-full border-[28px] border-white/30 lg:block" />
+              <div className="pointer-events-none absolute -bottom-20 right-36 hidden h-44 w-44 rounded-full bg-[#e8a15b]/20 lg:block" />
+            </section>
+          )}
 
           {/* Results toolbar */}
           <section className="mt-8">
             <div className="flex flex-col justify-between gap-4 border-b border-[#eadfd2] pb-5 sm:flex-row sm:items-end">
-              <div>
-                <h2 className="text-2xl font-bold text-[#54251f]">
-                  {searchTerm
-                    ? `Results for "${query}"`
-                    : "Explore all products"}
-                </h2>
+              {!searchTerm && (
+                <div>
+                  <h2 className="text-2xl font-bold text-[#54251f]">
+                    Explore all products
+                  </h2>
 
-                <p className="mt-2 text-sm text-gray-500">
-                  {filteredProducts.length}{" "}
-                  {filteredProducts.length === 1
-                    ? "product"
-                    : "products"}{" "}
-                  found
-                </p>
-              </div>
+                  <p className="mt-2 text-sm text-gray-500">
+                    {filteredProducts.length}{" "}
+                    {filteredProducts.length === 1 ? "product" : "products"}{" "}
+                    found
+                  </p>
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-3">
                 <button
@@ -262,9 +301,7 @@ export default function SearchResults() {
                         <button
                           type="button"
                           key={category.id || category.slug}
-                          onClick={() =>
-                            setSelectedCategory(category.slug)
-                          }
+                          onClick={() => setSelectedCategory(category.slug)}
                           className={`rounded-full border px-4 py-2 text-sm transition ${
                             selectedCategory === category.slug
                               ? "border-[#8b3026] bg-[#8b3026] text-white"
@@ -304,9 +341,7 @@ export default function SearchResults() {
 
                     <div className="mt-2 flex justify-between text-xs text-gray-500">
                       <span>₹0</span>
-                      <span>
-                        ₹{maxAvailablePrice.toLocaleString("en-IN")}+
-                      </span>
+                      <span>₹{maxAvailablePrice.toLocaleString("en-IN")}+</span>
                     </div>
                   </div>
                 </div>
@@ -314,8 +349,7 @@ export default function SearchResults() {
             )}
 
             {/* Active filter chips */}
-            {(selectedCategory !== "all" ||
-              maxPrice < maxAvailablePrice) && (
+            {(selectedCategory !== "all" || maxPrice < maxAvailablePrice) && (
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <span className="mr-1 text-xs font-medium text-gray-500">
                   Active filters:
@@ -328,7 +362,7 @@ export default function SearchResults() {
                     className="inline-flex items-center gap-1.5 rounded-full bg-[#f5e5d8] px-3 py-1.5 text-xs font-semibold text-[#7b3427]"
                   >
                     {categories.find(
-                      (category) => category.slug === selectedCategory
+                      (category) => category.slug === selectedCategory,
                     )?.name || selectedCategory}
                     <X size={13} />
                   </button>
@@ -348,13 +382,17 @@ export default function SearchResults() {
             )}
 
             {/* Product grid */}
-            {filteredProducts.length > 0 ? (
+            {productsLoading ? (
+              <div className="mt-10 rounded-2xl border border-[#eadfd2] bg-white p-10 text-center">
+                <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-[#eadfd2] border-t-[#76233a]" />
+                <p className="mt-4 text-sm font-medium text-[#765c50]">
+                  Finding your favourite products...
+                </p>
+              </div>
+            ) : filteredProducts.length > 0 ? (
               <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 xl:grid-cols-5">
                 {filteredProducts.map((product) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                  />
+                  <ProductCard key={product.id} product={product} />
                 ))}
               </div>
             ) : (
@@ -368,9 +406,9 @@ export default function SearchResults() {
                 </h3>
 
                 <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-gray-500">
-                  We couldn't find products matching your search
-                  and filters. Try a different keyword or clear
-                  your filters to explore more of Purv.
+                  We couldn't find products matching your search and filters.
+                  Try a different keyword or clear your filters to explore more
+                  of Purv.
                 </p>
 
                 <div className="mt-6 flex flex-wrap justify-center gap-3">

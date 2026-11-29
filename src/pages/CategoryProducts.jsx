@@ -119,8 +119,8 @@ function CategoryNavigation({
   return (
     <>
       {/* Mobile subcategory navigation */}
-      <div className="w-[112px] shrink-0 sm:w-[130px] lg:hidden">
-        <div className="sticky top-24 flex max-h-[calc(100vh-120px)] flex-col gap-2 overflow-y-auto bg-white pb-3">
+      <div className="sticky top-24 z-20 w-[112px] shrink-0 self-start sm:w-[130px] lg:hidden">
+        <div className="flex max-h-[calc(100vh-120px)] flex-col gap-2 overflow-y-auto bg-white pb-3">
           {items.map((item) => {
             const Icon =
               item.slug === "all" ? Sparkles : getSubcategoryIcon(item.name);
@@ -162,8 +162,8 @@ function CategoryNavigation({
       </div>
 
       {/* Desktop sidebar */}
-      <aside className="hidden w-[210px] shrink-0 lg:block xl:w-[230px]">
-        <div className="sticky top-28 overflow-hidden rounded-2xl border border-[#eadcc7] bg-white shadow-sm">
+      <aside className="sticky top-28 hidden w-[210px] shrink-0 self-start lg:block xl:w-[230px]">
+        <div className="overflow-hidden rounded-2xl border border-[#eadcc7] bg-white shadow-sm">
           <div className="border-b border-[#eadcc7] bg-gradient-to-r from-[#fff4df] to-[#fffaf1] p-4">
             <Link
               to="/categories"
@@ -618,7 +618,7 @@ export default function CategoryProducts() {
     <div className="min-h-screen bg-[#fffaf3]">
       <Header />
 
-      <main className="mx-auto w-full max-w-[1500px] overflow-hidden px-2 pb-12 pt-4 sm:px-5 sm:pt-5 lg:px-7">
+      <main className="mx-auto w-full max-w-[1500px] px-2 pb-12 pt-4 sm:px-5 sm:pt-5 lg:px-7">
         {/* Breadcrumb */}
 
         <nav
@@ -775,7 +775,7 @@ export default function CategoryProducts() {
                 </button>
               </div>
             ) : visibleProducts.length > 0 ? (
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
                 {visibleProducts.map((product) => (
                   <div key={product.id} className="min-w-0">
                     <ProductCard product={product} />
